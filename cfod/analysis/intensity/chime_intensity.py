@@ -100,7 +100,40 @@ def unpack_data(fn):
     )
 
 
-def downsample(intensity, weights, factor=1, trim=True, info=True):
+def average(a, axis=None, weights=None):
+    """Same as np.average, EXCEPT, if weights are all zero, it will
+    return zero in the average without giving an error.
+
+    Parameters
+    ----------
+    a : array_like
+        The array to take the average off.
+    axis : int, optional
+        The axis to calculate the average over.
+    weights : array_like, optional
+        Data weights. Use equal weighting by default.
+
+    Returns
+    -------
+    float
+        The array average over the provided axis.
+
+    """
+    assert a.ndim >= 2
+
+    if weights is None:
+        weights = np.ones(a.shape, dtype=float)
+
+    weight_sums = np.nansum(weights, axis=axis)
+
+    non_zero = np.where(weight_sums > 0)
+    avg = np.zeros_like(weight_sums)
+    avg[non_zero] = np.nansum(a * weights, axis=axis)[non_zero] / weight_sums[non_zero]
+
+    return avg, weight_sums
+
+
+def downsample_array(intensity, weights, factor=1, trim=True, info=True):
     """Downample the spectra by co-adding `factor`
     adjacent bins.
 
@@ -126,7 +159,7 @@ def downsample(intensity, weights, factor=1, trim=True, info=True):
         if info:
             print("Downsampling factor is 1.")
             print("No need to downsample.")
-        return
+        return intensity, weights
 
     if info:
         print(f"Downsampling by a factor {factor} in time..")
@@ -252,18 +285,19 @@ def unpack_datafiles(fns, downsample=True):
                 binning = bin_list[i]
                 intensity = intensities[i]
                 weight = weights[i]
-                ds_intensity, ds_weights = downsample(intensity, weight, factor=ds_binning / binning)
+                ds_intensity, ds_weights = downsample_array(intensity, weight, factor=ds_binning / binning)
                 intensities[i] = ds_intensity
                 weights[i] = ds_weights
                 print(intensities[i].shape)
 
                 # rebin RFI mask
-                compression_pairs = [(d, c // d) for d, c in zip(intensities[i].shape[1], rfi_masks[i].shape)]
+                new_shape = (1024, intensities[i].shape[1])
+                compression_pairs = [(d, c // d) for d, c in zip(new_shape, rfi_masks[i].shape)]
                 flattened = [l for p in compression_pairs for l in p]
                 rfi_masks[i] = rfi_masks[i].reshape(flattened)
-                for i in range(len(intensities[i].shape[1])):
+                for j in range(len(new_shape)):
                     op = getattr(rfi_masks[i], "min")
-                    rfi_masks[i] = op(-1 * (i + 1))
+                    rfi_masks[i] = op(-1 * (j + 1))
 
             print("Downsampling completed.")
 
