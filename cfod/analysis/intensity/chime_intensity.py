@@ -100,6 +100,79 @@ def unpack_data(fn):
     )
 
 
+def downsample(intensity, weights, factor=1, trim=True, info=True):
+    """Downample the spectra by co-adding `factor`
+    adjacent bins.
+
+    Parameters
+    ----------
+    intensity : array_like
+        Waterfall of intensities.
+    weights : array_like
+        Waterfall of weights.
+    factor : int
+        Reduce the number of spectra by this factor. Must be a
+        divisor of the number of spectra if `trim` is False.
+    trim : bool
+        If True, trim off excess bins.
+
+    """
+    nchan, nsamp = intensity.shape
+
+    assert factor == int(factor)
+    assert trim or not (nsamp % factor)
+
+    if factor == 1:
+        if info:
+            print("Downsampling factor is 1.")
+            print("No need to downsample.")
+        return
+
+    if info:
+        print(f"Downsampling by a factor {factor} in time..")
+        print()
+
+    new_num_spectra = int(nsamp / factor)
+
+    # trim excess spectra, if nsamp is not a multiple of downsampling factor
+    num_to_trim = nsamp % factor
+    assert num_to_trim < nsamp
+
+    if num_to_trim == 0
+        continue
+    elif num_to_trim > 0:
+        intensity = intensity[:, :-num_to_trim]
+        weights = weights[:, :-num_to_trim]
+        nchan, nsamp = intensity.shape
+    elif num_to_trim < 0:
+        intensity = intensity[:, bins:]
+        weights = weights[:, bins:]
+        nchan, nsamp = intensity.shape
+    # TODO tstart?
+
+    ds_intensity = np.array(
+        np.column_stack(
+            [
+                average(subint, axis=1, weights=weights)[0]
+                for subint, weights in zip(
+                    np.hsplit(intensity, new_num_spectra),
+                    np.hsplit(weights, new_num_spectra),
+                )
+            ]
+        )
+    )
+    ds_weights = np.array(
+        np.column_stack(
+            [
+                np.sum(weights, axis=1)
+                for weights in np.hsplit(weights, new_num_spectra)
+            ]
+        )
+    )
+
+    return ds_intensity, ds_weights
+
+
 def unpack_datafiles(fns, downsample=True):
     """
     Unpacks a list of functions from a beam and appends to the
@@ -152,6 +225,7 @@ def unpack_datafiles(fns, downsample=True):
         bin_list.append(binning)
         frame0_nanos.append(frame0_nano)
         rfi_masks.append(rfi_mask)
+
     print("files read...")
     output_bin = 1
 
@@ -174,8 +248,31 @@ def unpack_datafiles(fns, downsample=True):
 
         # Downsample
         if downsample:
-            raise NotImplementedError("data downsampling is not supported.")
+            print("Downsampling to largest binning value...")
+            ds_binning = max(bin_list)
+            for i in range(len(bin_list)):
+                binning = bin_list[i]
+                intensity = intensities[i]
+                weight = weights[i]
+                ds_intensity, ds_weights = downsample(intensity, weight, factor=ds_binning / binning)
+                intensities[i] = ds_intensity
+                weights[i] = ds_weights
+                print(intensities[i].shape)
 
+                # rebin RFI mask
+                compression_pairs = [(d, c // d) for d, c in zip(intensities[i].shape[1], rfi_masks[i].shape)]
+                flattened = [l for p in compression_pairs for l in p]
+                rfi_masks[i] = rfi_masks[i].reshape(flattened)
+                for i in range(len(intensities[i].shape[1])):
+                    op = getattr(rfi_masks[i], "min")
+                    rfi_masks[i] = op(-1 * (i + 1))
+
+            print("Downsampling completed.")
+
+            output_intensities = np.hstack(intensities)[::-1]
+            output_weights = np.hstack(weights)[::-1]
+            output_rfi_masks = np.hstack(rfi_masks)[::-1]
+            output_bin = ds_binning
         # Upsample
         else:
             total_samples = np.sum(
