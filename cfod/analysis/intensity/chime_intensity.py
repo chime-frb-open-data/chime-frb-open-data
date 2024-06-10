@@ -138,9 +138,7 @@ def downsample(intensity, weights, factor=1, trim=True, info=True):
     num_to_trim = nsamp % factor
     assert num_to_trim < nsamp
 
-    if num_to_trim == 0
-        continue
-    elif num_to_trim > 0:
+    if num_to_trim > 0:
         intensity = intensity[:, :-num_to_trim]
         weights = weights[:, :-num_to_trim]
         nchan, nsamp = intensity.shape
